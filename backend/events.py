@@ -12,6 +12,28 @@ from enum import Enum
 
 Speaker = Literal["paramedic", "doctor", "patient", "bystander", "unknown"]
 Severity = Literal["low", "medium", "high", "critical"]
+SafetyCategory = Literal[
+    "allergy",
+    "drug_interaction",
+    "trauma_mechanism",
+    "missing_critical_info",
+    "missed_followup",
+    "nremt_gap",
+    "vision_conflict",
+    "administration_risk",
+    "trajectory",
+    "general",
+]
+EncounterCategory = Literal[
+    "cardiac",
+    "trauma",
+    "respiratory",
+    "neurologic",
+    "metabolic",
+    "pediatric",
+    "behavioral",
+    "general",
+]
 
 
 @dataclass
@@ -43,6 +65,7 @@ class MedicalEntities:
     allergies: List[str] = field(default_factory=list)
     vitals: Dict[str, str] = field(default_factory=dict)
     symptoms: List[str] = field(default_factory=list)
+    chiefComplaint: Optional[str] = None
     demographics: Optional[Demographics] = None
 
 
@@ -98,12 +121,25 @@ class TimelineUpdatedPayload:
 @dataclass
 class SafetyFlaggedPayload:
     encounterId: str
+    flagId: str
     concern: str
     severity: Severity
+    category: SafetyCategory
     rationale: str
     flaggedAt: str
     clarifyingQuestion: Optional[str] = None
     recommendedActions: Optional[List[str]] = None
+    sourceFacts: Optional[List[str]] = None
+    relatedTimelineId: Optional[str] = None
+
+
+@dataclass
+class GuidanceUpdatedPayload:
+    encounterId: str
+    encounterCategory: EncounterCategory
+    missingInfo: List[str]
+    suggestedFollowUps: List[str]
+    updatedAt: str
 
 
 @dataclass
@@ -173,6 +209,7 @@ class EventChannels:
     AUDIO_EVENT = "audio.event"
     TELEMETRY_UPDATED = "telemetry.updated"
     VISION_CAPTURED = "vision.captured"
+    GUIDANCE_UPDATED = "guidance.updated"
 
 
 EVENT_CHANNELS = EventChannels()
@@ -211,6 +248,7 @@ def entities_from_dict(d: Dict) -> MedicalEntities:
         allergies=d.get("allergies", []),
         vitals=d.get("vitals", {}),
         symptoms=d.get("symptoms", []),
+        chiefComplaint=d.get("chiefComplaint"),
         demographics=demo,
     )
 

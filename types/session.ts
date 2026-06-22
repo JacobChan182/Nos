@@ -51,6 +51,11 @@ export interface EncounterSnapshot {
   }>;
   handoff: HandoffReport | null;
   visionItems: VisionItem[];
+  guidance?: {
+    encounterCategory?: import("@/types/events").EncounterCategory;
+    missingInfo?: string[];
+    suggestedFollowUps?: string[];
+  };
 }
 
 export const ACTIVE_ENCOUNTER_KEY = "nos-active-encounter-id";

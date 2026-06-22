@@ -26,11 +26,13 @@ export function VisionCapture({
   readOnly = false,
   encounterId = "",
   visionItems = [],
+  highlightConflict = false,
 }: {
   active?: boolean;
   readOnly?: boolean;
   encounterId?: string;
   visionItems?: VisionItem[];
+  highlightConflict?: boolean;
 }) {
   const videoRef = useRef<HTMLVideoElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -275,7 +277,14 @@ export function VisionCapture({
   return (
     <div className="flex h-full flex-col">
       <div className="mb-3 flex items-center justify-between">
-        <h2 className="panel-label">Live Camera Feed</h2>
+        <h2 className="panel-label flex items-center gap-2">
+          Live Camera Feed
+          {highlightConflict && (
+            <span className="rounded-full bg-signal-500/20 px-2 py-0.5 text-[10px] font-bold uppercase text-signal-300">
+              Conflict
+            </span>
+          )}
+        </h2>
         {active && streaming && (
           <span className="flex items-center gap-1.5 font-mono text-[11px] text-[var(--text-muted)]">
             <span
@@ -288,7 +297,13 @@ export function VisionCapture({
         )}
       </div>
 
-      <div className="relative h-40 w-full overflow-hidden rounded-xl border border-[var(--line)] bg-ink-950 sm:h-48">
+      <div
+        className={`relative h-40 w-full overflow-hidden rounded-xl border bg-ink-950 sm:h-48 ${
+          highlightConflict
+            ? "border-signal-500/60"
+            : "border-[var(--line)]"
+        }`}
+      >
         {!cameraError ? (
           <video
             ref={videoRef}

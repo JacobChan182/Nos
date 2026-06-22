@@ -6,6 +6,9 @@ COPY backend/requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
 
 COPY backend/ .
+COPY fixtures/scenarios /fixtures/scenarios
+
+ENV SCENARIOS_DIR=/fixtures/scenarios
 
 EXPOSE 8000
 

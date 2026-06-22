@@ -56,6 +56,9 @@ class _EncounterKeys:
     def active_medications(self, id: str) -> str:
         return encounter_key(id, "active-medications")
 
+    def guidance(self, id: str) -> str:
+        return encounter_key(id, "guidance")
+
     def meta(self, id: str) -> str:
         return encounter_key(id, "meta")
 
@@ -83,6 +86,7 @@ class _EncounterKeys:
             self.nremt_covered(id),
             self.vision_items(id),
             self.active_medications(id),
+            self.guidance(id),
         ]
 
 

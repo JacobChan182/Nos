@@ -8,6 +8,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import re
+import uuid
 from datetime import datetime, timezone
 from typing import Callable, Dict, List, Optional
 
@@ -33,6 +34,7 @@ from prompts.safety import (
     concern_dedupe_key,
     heuristic_allergy_flags,
     heuristic_safety,
+    infer_flag_category,
     parse_safety_flags_from_llm,
 )
 from redis_layer.keys import EncounterKeys
@@ -71,37 +73,70 @@ async def _fire_flag(
     prior_concerns: set,
     clarifying_question: str | None = None,
     recommended_actions: list | None = None,
-) -> None:
+    category: str | None = None,
+    source_facts: list | None = None,
+) -> str | None:
     dedupe = concern_dedupe_key(concern)
     if dedupe in {concern_dedupe_key(c) for c in prior_concerns}:
-        return
+        return None
     prior_concerns.add(dedupe)
 
     prior_raw = await load_json(EncounterKeys.safety_flags(encounter_id)) or []
     existing_keys = {concern_dedupe_key(f.get("concern", "") if isinstance(f, dict) else f.concern) for f in prior_raw}
     if dedupe in existing_keys:
-        return
+        return None
 
-    new_flag = {"concern": concern, "severity": severity, "rationale": rationale}
+    flag_id = str(uuid.uuid4())
+    flag_category = category or infer_flag_category(concern, severity)
+    related_timeline_id = f"safety-{flag_id}"
+
+    new_flag = {
+        "flagId": flag_id,
+        "concern": concern,
+        "severity": severity,
+        "category": flag_category,
+        "rationale": rationale,
+    }
     if clarifying_question:
         new_flag["clarifyingQuestion"] = clarifying_question
     if recommended_actions:
         new_flag["recommendedActions"] = recommended_actions
+    if source_facts:
+        new_flag["sourceFacts"] = source_facts
     prior_raw.append(new_flag)
     await save_json(EncounterKeys.safety_flags(encounter_id), prior_raw)
 
     event_payload = {
         "encounterId": encounter_id,
+        "flagId": flag_id,
         "concern": concern,
         "severity": severity,
+        "category": flag_category,
         "rationale": rationale,
         "flaggedAt": datetime.now(timezone.utc).isoformat(),
+        "relatedTimelineId": related_timeline_id,
     }
     if clarifying_question:
         event_payload["clarifyingQuestion"] = clarifying_question
     if recommended_actions:
         event_payload["recommendedActions"] = recommended_actions
+    if source_facts:
+        event_payload["sourceFacts"] = source_facts
     await bus.publish(EVENT_CHANNELS.SAFETY_FLAGGED, event_payload)
+    return flag_id
+
+
+async def _publish_guidance(
+    bus: InMemoryBus | RedisBus,
+    encounter_id: str,
+    entities: MedicalEntities,
+) -> None:
+    from guidance import build_guidance_payload
+
+    prior_raw = await load_json(EncounterKeys.safety_flags(encounter_id)) or []
+    payload = build_guidance_payload(encounter_id, entities, prior_raw)
+    await save_json(EncounterKeys.guidance(encounter_id), payload)
+    await bus.publish(EVENT_CHANNELS.GUIDANCE_UPDATED, payload)
 
 
 async def start_safety_agent(bus: InMemoryBus | RedisBus) -> Callable[[], None]:
@@ -463,18 +498,6 @@ async def start_safety_agent(bus: InMemoryBus | RedisBus) -> Callable[[], None]:
                 seen.add(hf.concern)
 
         new_flags = [f for f in flags if concern_dedupe_key(f.concern) not in prior_concerns]
-        if new_flags:
-            stored = list(prior_raw) + [
-                {
-                    "concern": f.concern,
-                    "severity": f.severity,
-                    "rationale": f.rationale,
-                    **({"clarifyingQuestion": f.clarifyingQuestion} if f.clarifyingQuestion else {}),
-                    **({"recommendedActions": f.recommendedActions} if f.recommendedActions else {}),
-                }
-                for f in new_flags
-            ]
-            await save_json(EncounterKeys.safety_flags(encounter_id), stored)
 
         for flag in new_flags:
             await _fire_flag(
@@ -485,7 +508,11 @@ async def start_safety_agent(bus: InMemoryBus | RedisBus) -> Callable[[], None]:
                 prior_concerns=fired,
                 clarifying_question=flag.clarifyingQuestion,
                 recommended_actions=flag.recommendedActions,
+                category=flag.category,
+                source_facts=flag.sourceFacts,
             )
+
+        await _publish_guidance(bus, encounter_id, entities)
 
     # ── Main facts handler ───────────────────────────────────────────────────
 

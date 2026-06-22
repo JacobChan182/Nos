@@ -83,7 +83,7 @@ export function SessionLogList() {
             Live Console
           </Link>
           <Link
-            href="/dashboard"
+            href="/dashboard?new=1"
             className="rounded-lg bg-signal-500 px-4 py-2 text-sm font-semibold text-white shadow-glow transition-transform hover:-translate-y-0.5"
           >
             New Session
@@ -117,7 +117,7 @@ export function SessionLogList() {
             <div className="p-10 text-center">
               <p className="mb-4 text-[var(--text-muted)]">No sessions recorded yet.</p>
               <Link
-                href="/dashboard"
+                href="/dashboard?new=1"
                 className="inline-block rounded-lg bg-signal-500 px-4 py-2 text-sm font-semibold text-white shadow-glow"
               >
                 Start New Session

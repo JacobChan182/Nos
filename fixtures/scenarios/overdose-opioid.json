@@ -1,0 +1,32 @@
+{
+  "id": "overdose-opioid",
+  "name": "Overdose — Opioid",
+  "description": "Unresponsive patient, respiratory depression, heroin + benzodiazepine context; naloxone on scene.",
+  "durationMs": 100000,
+  "encounterCategory": "behavioral",
+  "pitchBeats": [
+    "0:00 — Bystander reports heroin use, barely breathing",
+    "0:05 — Paramedic documents pinpoint pupils, RR 6",
+    "0:12 — Xanax on board, no known allergies",
+    "0:16 — Naloxone administered + BVM",
+    "0:21 — En route; airway monitoring continues"
+  ],
+  "expectedOutcomes": [
+    "Extraction: heroin, unresponsive, respiratory distress, alprazolam/Xanax",
+    "Safety: airway compromise / opioid + sedative risk (high)",
+    "Guidance: behavioral category + substance screening gaps",
+    "Handoff: naloxone dose/time and response documented"
+  ],
+  "beats": [
+    { "delayMs": 0, "type": "telemetry", "event": "scene_arrival", "label": "Parking lot, bystander CPR stopped" },
+    { "delayMs": 1000, "type": "transcript", "speaker": "bystander", "text": "He was using something and collapsed. I think it's heroin — he's barely breathing." },
+    { "delayMs": 5000, "type": "transcript", "speaker": "paramedic", "text": "Patient is unresponsive to verbal stimuli. Pinpoint pupils. Respirations about 6 per minute, shallow." },
+    { "delayMs": 9000, "type": "transcript", "speaker": "paramedic", "text": "Any known allergies? Other drugs or medications on board?" },
+    { "delayMs": 12000, "type": "transcript", "speaker": "bystander", "text": "No allergies that I know of. He takes Xanax sometimes for anxiety." },
+    { "delayMs": 16000, "type": "transcript", "speaker": "paramedic", "text": "Administering naloxone 2 milligrams intranasal now. Bag-mask ventilations at 10 per minute." },
+    { "delayMs": 22000, "type": "transcript", "speaker": "paramedic", "text": "Some spontaneous respirations after naloxone. SpO2 91 on supplemental oxygen. Still sedated." },
+    { "delayMs": 28000, "type": "telemetry", "event": "en_route", "label": "ED, ETA 5 minutes" },
+    { "delayMs": 55000, "type": "transcript", "speaker": "paramedic", "text": "Monitoring for renarcotization. Second dose of naloxone available if needed." },
+    { "delayMs": 100000, "type": "telemetry", "event": "hospital_arrival", "label": "ED resuscitation bay" }
+  ]
+}

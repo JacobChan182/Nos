@@ -1,0 +1,32 @@
+{
+  "id": "stroke-ams",
+  "name": "Stroke — Altered Mental Status",
+  "description": "Sudden confusion, facial droop, and arm weakness; neurologic category gaps and time-sensitive trajectory.",
+  "durationMs": 120000,
+  "encounterCategory": "neurologic",
+  "pitchBeats": [
+    "0:00 — Bystander reports sudden confusion and facial droop",
+    "0:09 — Patient reports right arm weakness",
+    "0:13 — Aspirin + atorvastatin on board",
+    "0:18 — Vitals documented, stroke center notified",
+    "0:22 — En route with last-known-normal gap still open"
+  ],
+  "expectedOutcomes": [
+    "Extraction: confusion, facial droop, arm weakness, aspirin, atorvastatin",
+    "Safety: stroke presentation / time window (medium or high)",
+    "Guidance: neurologic gaps (last known normal, glucose, stroke scale)",
+    "Handoff: symptom onset time and antiplatelet therapy highlighted"
+  ],
+  "beats": [
+    { "delayMs": 0, "type": "telemetry", "event": "scene_arrival", "label": "Home, bedroom" },
+    { "delayMs": 1000, "type": "transcript", "speaker": "bystander", "text": "My husband is 72. He was fine at breakfast. About an hour ago he got confused and his face looks droopy on one side." },
+    { "delayMs": 5000, "type": "transcript", "speaker": "paramedic", "text": "Sir, can you squeeze my hands? Any allergies to medications?" },
+    { "delayMs": 9000, "type": "transcript", "speaker": "patient", "text": "I... can't feel my right arm very well. Everything happened suddenly." },
+    { "delayMs": 13000, "type": "transcript", "speaker": "bystander", "text": "He takes aspirin and atorvastatin every day. No known allergies." },
+    { "delayMs": 18000, "type": "transcript", "speaker": "paramedic", "text": "Blood pressure 188 over 102, heart rate 88, SpO2 94. Facial droop and arm weakness noted. Activating stroke protocol." },
+    { "delayMs": 22000, "type": "telemetry", "event": "en_route", "label": "Comprehensive stroke center, ETA 10 minutes" },
+    { "delayMs": 45000, "type": "transcript", "speaker": "paramedic", "text": "Stroke alert called in. Continuing neuro checks en route." },
+    { "delayMs": 75000, "type": "transcript", "speaker": "paramedic", "text": "Blood glucose still pending — we'll check at the hospital if needed." },
+    { "delayMs": 120000, "type": "telemetry", "event": "hospital_arrival", "label": "Stroke receiving unit" }
+  ]
+}

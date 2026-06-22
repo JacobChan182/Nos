@@ -396,6 +396,7 @@ async def get_encounter_snapshot(encounter_id: str) -> Optional[Dict[str, Any]]:
     research_raw = await load_json(EncounterKeys.research(encounter_id)) or []
     handoff = await load_json(EncounterKeys.handoff(encounter_id))
     vision_items = await load_json(EncounterKeys.vision_items(encounter_id)) or []
+    guidance = await load_json(EncounterKeys.guidance(encounter_id))
 
     return {
         "encounterId": encounter_id,
@@ -409,6 +410,7 @@ async def get_encounter_snapshot(encounter_id: str) -> Optional[Dict[str, Any]]:
         "research": research_raw,
         "handoff": handoff,
         "visionItems": vision_items,
+        "guidance": guidance,
     }
 
 

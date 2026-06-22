@@ -1,5 +1,7 @@
 """
-LLM wrapper — Anthropic Claude primary, NVIDIA NIM fallback.
+LLM wrapper — NVIDIA NIM primary, Anthropic Claude fallback.
+
+Set LLM_PROVIDER=claude to prefer Claude first (legacy behavior).
 Retries once on rate-limit (429). Returns None on any unrecoverable error
 so agents can fall through to heuristic fallbacks.
 """
@@ -11,7 +13,7 @@ import logging
 import os
 from typing import Any, Optional, TypeVar
 
-from config import AGENT_MODELS, AGENT_MAX_TOKENS, get_model, get_max_tokens
+from config import get_model, get_max_tokens
 from llm_parse import parse_json_from_llm_text
 from nim import call_nim_json, has_nim
 
@@ -47,6 +49,13 @@ def has_llm() -> bool:
     return has_claude() or has_nim()
 
 
+def _llm_provider() -> str:
+    """Primary LLM backend: nim (default) or claude."""
+    return os.environ.get("LLM_PROVIDER", "nim").strip().lower()
+
+
+def get_llm_provider() -> str:
+    return _llm_provider()
 
 
 async def _call_claude_json(system: str, user: str, agent_name: str) -> Optional[Any]:
@@ -86,17 +95,33 @@ async def _call_claude_json(system: str, user: str, agent_name: str) -> Optional
 
 async def call_claude_json(system: str, user: str, agent_name: str) -> Optional[Any]:
     """
-    Call Claude, then NVIDIA NIM if Claude is unavailable or fails.
-    Returns None if neither provider yields parseable JSON.
+    Call the configured primary LLM (NIM by default), then the other provider
+    if the first fails. Returns None if neither yields parseable JSON.
     """
-    if has_claude():
-        result = await _call_claude_json(system, user, agent_name)
-        if result is not None:
-            return result
-        if has_nim():
-            logger.info("[llm/%s] Claude failed — trying NVIDIA NIM", agent_name)
+    provider = _llm_provider()
+    prefer_nim = provider != "claude"
 
-    if has_nim():
+    async def try_nim() -> Optional[Any]:
+        if not has_nim():
+            return None
         return await call_nim_json(system, user, agent_name)
 
-    return None
+    async def try_claude() -> Optional[Any]:
+        if not has_claude():
+            return None
+        return await _call_claude_json(system, user, agent_name)
+
+    if prefer_nim:
+        result = await try_nim()
+        if result is not None:
+            return result
+        if has_claude():
+            logger.info("[llm/%s] NIM failed — trying Claude", agent_name)
+        return await try_claude()
+
+    result = await try_claude()
+    if result is not None:
+        return result
+    if has_nim():
+        logger.info("[llm/%s] Claude failed — trying NVIDIA NIM", agent_name)
+    return await try_nim()

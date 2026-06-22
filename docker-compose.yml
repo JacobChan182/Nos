@@ -23,11 +23,13 @@ services:
     environment:
       # Always use local Redis in Compose — ignore Redis Cloud URL from .env
       - REDIS_URL=redis://redis:6379
+      - SCENARIOS_DIR=/fixtures/scenarios
     depends_on:
       redis:
         condition: service_healthy
     volumes:
       - ./backend:/app
+      - ./fixtures:/fixtures:ro
       - ./scripts:/scripts:ro
       - /app/__pycache__
 

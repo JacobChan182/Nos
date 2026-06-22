@@ -19,6 +19,7 @@ Return ONLY a raw JSON object matching this exact shape (no markdown, no explana
   "allergies": string[],
   "vitals": { [key: string]: string },
   "symptoms": string[],
+  "chiefComplaint"?: string,
   "demographics": { "age"?: number, "sex"?: string }
 }
 
@@ -166,5 +167,8 @@ def heuristic_extract(transcript: str, existing: Optional[MedicalEntities]) -> M
         demo.sex = "female"
     if demo.age or demo.sex:
         entities.demographics = demo
+
+    if entities.symptoms and not entities.chiefComplaint:
+        entities.chiefComplaint = entities.symptoms[0]
 
     return entities

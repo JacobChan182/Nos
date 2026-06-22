@@ -7,7 +7,7 @@ import json
 from dataclasses import dataclass
 from typing import List, Optional, Optional
 
-from events import MedicalEntities, Severity
+from events import MedicalEntities, SafetyCategory, Severity
 
 
 @dataclass
@@ -15,8 +15,10 @@ class SafetyResult:
     concern: str
     severity: Severity
     rationale: str
+    category: SafetyCategory = "general"
     clarifyingQuestion: Optional[str] = None
     recommendedActions: Optional[List[str]] = None
+    sourceFacts: Optional[List[str]] = None
 
 
 SAFETY_SYSTEM = """You are the safety intelligence layer for Nos, a pre-hospital EMS AI assistant. For demo purposes only — not for clinical use.
@@ -27,9 +29,11 @@ Return ONLY a raw JSON array (no markdown fences, no preamble):
 [{
   "concern": string,          // one-line summary of the danger
   "severity": "low"|"medium"|"high"|"critical",
+  "category": "allergy"|"drug_interaction"|"trauma_mechanism"|"missing_critical_info"|"missed_followup"|"nremt_gap"|"vision_conflict"|"administration_risk"|"trajectory"|"general",
   "rationale": string,        // 1-3 sentences explaining exactly why this is dangerous given the stated facts
   "clarifyingQuestion": string|null,
-  "recommendedActions": string[]  // ordered, concrete, imperative — at least 2
+  "recommendedActions": string[],  // ordered, concrete, imperative — at least 2
+  "sourceFacts": string[]|null     // e.g. ["stated: warfarin", "vision: aspirin"]
 }]
 
 Return [] if no concerns found.
@@ -89,6 +93,35 @@ Be comprehensive. A paramedic can dismiss a flag you raise. They cannot act on a
 
 
 _VALID_SEVERITIES = frozenset({"low", "medium", "high", "critical"})
+_VALID_CATEGORIES = frozenset({
+    "allergy", "drug_interaction", "trauma_mechanism", "missing_critical_info",
+    "missed_followup", "nremt_gap", "vision_conflict", "administration_risk",
+    "trajectory", "general",
+})
+
+
+def infer_flag_category(concern: str, severity: str = "medium") -> str:
+    """Heuristic category when LLM omits category field."""
+    lower = concern.lower()
+    if lower.startswith("nremt gap:"):
+        return "nremt_gap"
+    if "not reassessed" in lower or "not addressed" in lower or "not revisited" in lower:
+        return "missed_followup"
+    if "allerg" in lower:
+        return "allergy"
+    if "critical:" in lower and "administer" in lower:
+        return "administration_risk"
+    if "vision" in lower or "camera" in lower or "scan:" in lower:
+        return "vision_conflict"
+    if any(k in lower for k in ("interaction", "warfarin", "aspirin", "bleeding risk", "anticoag")):
+        return "drug_interaction"
+    if any(k in lower for k in ("limb", "manipulation", "immobilize", "fracture", "spinal", "trauma")):
+        return "trauma_mechanism"
+    if "not documented" in lower or "not yet" in lower or "unknown" in lower:
+        return "missing_critical_info"
+    if any(k in lower for k in ("window", "deteriorat", "en route", "before arrival")):
+        return "trajectory"
+    return "general"
 
 
 def parse_safety_flag(item: object) -> Optional[SafetyResult]:
@@ -103,12 +136,21 @@ def parse_safety_flag(item: object) -> Optional[SafetyResult]:
     severity = item.get("severity", "medium")
     if severity not in _VALID_SEVERITIES:
         severity = "medium"
+    concern = str(concern)
+    category = item.get("category", infer_flag_category(concern, severity))
+    if category not in _VALID_CATEGORIES:
+        category = infer_flag_category(concern, severity)
+    source_facts = item.get("sourceFacts")
+    if source_facts is not None and not isinstance(source_facts, list):
+        source_facts = None
     return SafetyResult(
         concern=concern,
         severity=severity,
         rationale=str(item.get("rationale") or ""),
+        category=category,
         clarifyingQuestion=item.get("clarifyingQuestion"),
         recommendedActions=item.get("recommendedActions"),
+        sourceFacts=source_facts,
     )
 
 

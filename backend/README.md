@@ -10,7 +10,7 @@ backend/
 ├── requirements.txt
 ├── events.py                # Shared event types (dataclasses)
 ├── bus.py                   # Event bus (Redis or in-memory)
-├── claude.py                # Claude primary + NVIDIA NIM fallback
+├── claude.py                # NVIDIA NIM primary + Claude fallback
 ├── nim.py                   # NVIDIA NIM (integrate.api.nvidia.com)
 ├── debounce.py              # Async debounce utility
 ├── redis_layer/
@@ -58,8 +58,9 @@ pip install -r requirements.txt
 Copy the root `.env.example` to `.env` and fill in your keys:
 
 ```
-ANTHROPIC_API_KEY=sk-ant-...
-NVIDIA_API_KEY=nvapi-...      # optional NIM fallback
+NVIDIA_API_KEY=nvapi-...           # Nemotron text agents
+NVIDIA_VISION_API_KEY=nvapi-...    # Google Gemma camera (separate key)
+ANTHROPIC_API_KEY=sk-ant-...  # optional fallback / vision
 DEEPGRAM_API_KEY=...          # optional
 REDIS_URL=redis://localhost:6379  # optional (in-memory fallback if omitted)
 ```

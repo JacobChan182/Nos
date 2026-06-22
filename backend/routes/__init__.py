@@ -17,6 +17,7 @@ from fastapi import APIRouter, Request
 from fastapi.responses import JSONResponse, StreamingResponse
 
 from agents.runtime import ensure_agents_started
+from nim import get_nim_text_model, get_nim_vision_model, has_nim, has_nim_vision
 from bus import get_event_bus
 from events import EVENT_CHANNELS
 from redis_layer.client import is_redis_available, ping_redis
@@ -63,20 +64,35 @@ async def status():
             "anthropic": {
                 "configured": bool(os.environ.get("ANTHROPIC_API_KEY")),
                 "note": (
-                    "key present — agents use Claude (NIM fallback if set)"
+                    "key present — Claude available as text/vision fallback"
                     if os.environ.get("ANTHROPIC_API_KEY")
-                    else "no key — agents use NIM or heuristic fallbacks"
+                    else "no key — vision uses NIM Gemma or is disabled"
                 ),
             },
             "nvidia_nim": {
-                "configured": bool(
-                    os.environ.get("NVIDIA_API_KEY") or os.environ.get("NIM_API_KEY")
-                ),
+                "configured": has_nim(),
                 "note": (
-                    "key present — fallback LLM via NVIDIA NIM"
-                    if os.environ.get("NVIDIA_API_KEY") or os.environ.get("NIM_API_KEY")
-                    else "no key — no NIM fallback"
+                    "text key present — Nemotron for agents"
+                    if has_nim()
+                    else "no NVIDIA_API_KEY — text agents use heuristics"
                 ),
+            },
+            "nvidia_nim_vision": {
+                "configured": has_nim_vision(),
+                "note": (
+                    "vision key present — Google Gemma for camera"
+                    if has_nim_vision()
+                    else "no NVIDIA_VISION_API_KEY — generate at build.nvidia.com/google/gemma-3-27b-it"
+                ),
+            },
+            "llm_provider": {
+                "configured": True,
+                "note": f"LLM_PROVIDER={os.environ.get('LLM_PROVIDER', 'nim')}",
+            },
+            "nim_models": {
+                "text": get_nim_text_model(),
+                "vision": get_nim_vision_model(),
+                "note": "text agents → Nemotron; camera feed → Google Gemma",
             },
             "browserbase": {
                 "configured": bool(os.environ.get("BROWSERBASE_API_KEY")),
@@ -151,7 +167,11 @@ async def start_encounter(request: Request):
     except Exception:
         body = {}
 
-    mode = "live"
+    mode = body.get("mode", "live")
+    if mode not in ("live", "demo"):
+        mode = "live"
+    scenario_id = body.get("scenarioId", "chest-pain-warfarin")
+
     await finalize_active_session()
 
     encounter_id = str(uuid.uuid4())
@@ -160,9 +180,14 @@ async def start_encounter(request: Request):
     await start_pending_session(encounter_id, mode)
     await reset_encounter(encounter_id)
 
+    if mode == "demo":
+        from demo.injector import start_demo_injector
+        start_demo_injector(encounter_id, scenario_id)
+
     return JSONResponse({
         "encounterId": encounter_id,
         "mode": mode,
+        "scenarioId": scenario_id if mode == "demo" else None,
         "status": "started",
         "startedAt": started_at,
     })
@@ -208,6 +233,14 @@ async def delete_session(encounter_id: str):
     if not deleted:
         return JSONResponse({"error": "session not found"}, status_code=404)
     return JSONResponse({"encounterId": encounter_id, "deleted": True})
+
+
+# ── Demo scenarios ───────────────────────────────────────────────────────────
+
+@router.get("/api/demo/scenarios")
+async def demo_scenarios():
+    from demo.injector import list_scenarios
+    return JSONResponse({"scenarios": list_scenarios()})
 
 
 # ── Transcript ──────────────────────────────────────────────────────────────

@@ -1,4 +1,7 @@
+"use client";
+
 import type { MedicalEntities, SafetyFlaggedPayload } from "@/types/events";
+import { sortSafetyFlags, urgentFlags } from "@/lib/safetyUtils";
 
 export function SafetyAlertBanner({
   safetyFlags,
@@ -7,28 +10,15 @@ export function SafetyAlertBanner({
   safetyFlags: SafetyFlaggedPayload[];
   entities: MedicalEntities | null;
 }) {
-  const alertFlags = safetyFlags.filter(
-    (f) => f.severity === "high" || f.severity === "critical"
-  );
-  const criticalFlags = alertFlags.filter(
-    (f) =>
-      f.severity === "critical" ||
-      f.concern.includes("ALLERGY") ||
-      f.concern.includes("CRITICAL") ||
-      f.concern.includes("conflict") ||
-      f.concern.includes("Warfarin") ||
-      f.concern.includes("bleeding") ||
-      f.concern.includes("limb injury") ||
-      f.concern.includes("manipulation")
-  );
+  const alertFlags = urgentFlags(safetyFlags);
   const allergies = entities?.allergies ?? [];
-  const activeMeds = entities?.medications ?? [];
 
-  if (criticalFlags.length === 0 && allergies.length === 0) {
+  if (alertFlags.length === 0 && allergies.length === 0) {
     return null;
   }
 
-  const primaryFlag = criticalFlags[0];
+  const primary = alertFlags[0];
+  const secondary = alertFlags[1];
 
   return (
     <div
@@ -40,29 +30,61 @@ export function SafetyAlertBanner({
           !
           <span className="absolute inset-0 animate-glow-pulse rounded-lg" />
         </span>
-        <div className="min-w-0 flex-1">
-          <p className="font-mono text-[11px] font-semibold uppercase tracking-[0.18em] text-signal-300">
-            Safety Alert — Action Required
-          </p>
-          {primaryFlag ? (
-            <>
+        <div className="min-w-0 flex-1 space-y-3">
+          {primary ? (
+            <div>
+              <p className="font-mono text-[11px] font-semibold uppercase tracking-[0.18em] text-signal-300">
+                Safety Alert — {primary.severity}
+              </p>
               <p className="mt-0.5 text-base font-semibold leading-snug text-white">
-                {primaryFlag.concern}
+                {primary.concern}
               </p>
               <p className="mt-1 text-sm leading-relaxed text-signal-100/85">
-                {primaryFlag.rationale}
+                {primary.rationale}
               </p>
-            </>
+              {primary.recommendedActions?.[0] && (
+                <p className="mt-2 text-xs font-medium text-signal-100">
+                  → {primary.recommendedActions[0]}
+                </p>
+              )}
+              {primary.sourceFacts && primary.sourceFacts.length > 0 && (
+                <div className="mt-2 flex flex-wrap gap-1.5">
+                  {primary.sourceFacts.map((fact) => (
+                    <span
+                      key={fact}
+                      className="rounded-md bg-ink-900/50 px-2 py-0.5 font-mono text-[10px] text-[var(--text-muted)]"
+                    >
+                      {fact}
+                    </span>
+                  ))}
+                </div>
+              )}
+            </div>
           ) : (
-            <p className="mt-0.5 text-base font-semibold text-white">
-              Documented allergies: {allergies.join(", ")} — verify all treatments before
-              administration
-            </p>
+            <div>
+              <p className="font-mono text-[11px] font-semibold uppercase tracking-[0.18em] text-signal-300">
+                Allergy on record
+              </p>
+              <p className="mt-0.5 text-base font-semibold text-white">
+                Documented allergies: {allergies.join(", ")} — verify all treatments
+                before administration
+              </p>
+            </div>
           )}
-          {criticalFlags.length > 1 && (
-            <p className="mt-2 font-mono text-[11px] font-medium text-signal-200/80">
-              +{criticalFlags.length - 1} additional critical flag
-              {criticalFlags.length - 1 !== 1 ? "s" : ""} — see AI Insights panel
+
+          {secondary && (
+            <div className="border-t border-signal-500/25 pt-2">
+              <p className="text-sm font-semibold text-signal-100">{secondary.concern}</p>
+              {secondary.rationale && (
+                <p className="mt-0.5 text-xs text-signal-100/80">{secondary.rationale}</p>
+              )}
+            </div>
+          )}
+
+          {alertFlags.length > 2 && (
+            <p className="font-mono text-[11px] font-medium text-signal-200/80">
+              +{alertFlags.length - 2} more active alert
+              {alertFlags.length - 2 !== 1 ? "s" : ""} in AI Insights
             </p>
           )}
         </div>
@@ -74,18 +96,6 @@ export function SafetyAlertBanner({
                 className="rounded-md bg-white px-2 py-1 text-[11px] font-bold uppercase tracking-wide text-signal-700"
               >
                 {a} allergy
-              </span>
-            ))}
-          </div>
-        )}
-        {allergies.length === 0 && activeMeds.length > 0 && criticalFlags.length > 0 && (
-          <div className="flex shrink-0 flex-col items-end gap-1">
-            {activeMeds.slice(0, 3).map((m) => (
-              <span
-                key={m.name}
-                className="rounded-md bg-white px-2 py-1 text-[11px] font-bold uppercase text-signal-700"
-              >
-                {m.name}
               </span>
             ))}
           </div>

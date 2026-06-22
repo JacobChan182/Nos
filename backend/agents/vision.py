@@ -1,13 +1,12 @@
 """
 Vision agent — live webcam path.
 
-A browser POSTs a base64 JPEG frame to /api/vision. This module calls Claude
-vision and, for high/medium-confidence identifications, publishes a
-vision.captured event to the event bus. The safety agent already subscribes to
-vision.captured and performs the cross-check / merge (see agents/safety.py).
+A browser POSTs a base64 JPEG frame to /api/vision. This module calls NVIDIA NIM
+(google/gemma-3-27b-it by default) or Claude vision and, for high/medium-confidence
+identifications, publishes a vision.captured event to the event bus.
 
-If ANTHROPIC_API_KEY is missing or the Claude call fails, we return a graceful
-"none" result and DO NOT publish.
+If no provider is configured or the call fails, we return a graceful "none" result
+and DO NOT publish.
 """
 from __future__ import annotations
 
@@ -18,6 +17,7 @@ from datetime import datetime, timezone
 from typing import Callable
 
 from bus import InMemoryBus, RedisBus, get_event_bus
+from claude import get_llm_provider, has_claude
 from config import get_model, get_max_tokens
 from events import (
     EVENT_CHANNELS,
@@ -26,6 +26,7 @@ from events import (
     to_dict,
 )
 from llm_parse import parse_json_from_llm_text
+from nim import call_nim_vision_json, has_nim_vision
 from prompts.vision import VISION_PROMPT, to_capture_type
 from redis_layer.keys import ENCOUNTER_ID, EncounterKeys
 from redis_layer.state import load_json, save_json
@@ -38,8 +39,6 @@ _SAFE_DEFAULT = {
     "label_text": None,
     "confidence": "low",
 }
-
-_DATA_URL_PREFIX = "data:image/jpeg;base64,"
 
 _client = None
 
@@ -68,18 +67,28 @@ def _strip_data_url(frame_base64: str) -> str:
     return stripped
 
 
-async def identify_frame(frame_base64: str) -> dict:
-    """
-    Call Claude vision on a base64 JPEG frame. Returns the parsed JSON dict,
-    or a safe default on any failure (never raises).
-    """
+def _normalize_vision_result(parsed: dict) -> dict:
+    result = dict(_SAFE_DEFAULT)
+    result.update({
+        "identified": bool(parsed.get("identified", False)),
+        "type": parsed.get("type") or "none",
+        "label_text": parsed.get("label_text"),
+        "confidence": parsed.get("confidence") or "low",
+    })
+    return result
+
+
+async def _identify_with_nim(data: str) -> dict | None:
+    parsed = await call_nim_vision_json(VISION_PROMPT, data)
+    if not isinstance(parsed, dict):
+        return None
+    return _normalize_vision_result(parsed)
+
+
+async def _identify_with_claude(data: str) -> dict | None:
     client = _get_client()
     if not client:
-        return dict(_SAFE_DEFAULT)
-
-    data = _strip_data_url(frame_base64)
-    if not data:
-        return dict(_SAFE_DEFAULT)
+        return None
 
     try:
         response = await client.messages.create(
@@ -107,21 +116,43 @@ async def identify_frame(frame_base64: str) -> dict:
 
         parsed = parse_json_from_llm_text(raw)
         if not isinstance(parsed, dict):
-            return dict(_SAFE_DEFAULT)
-
-        # Normalize against the safe default so callers always get all keys.
-        result = dict(_SAFE_DEFAULT)
-        result.update({
-            "identified": bool(parsed.get("identified", False)),
-            "type": parsed.get("type") or "none",
-            "label_text": parsed.get("label_text"),
-            "confidence": parsed.get("confidence") or "low",
-        })
-        return result
+            return None
+        return _normalize_vision_result(parsed)
 
     except Exception as e:
-        logger.warning("[vision] identify_frame error: %s", e)
+        logger.warning("[vision] Claude identify_frame error: %s", e)
+        return None
+
+
+async def identify_frame(frame_base64: str) -> dict:
+    """
+    Identify objects in a base64 JPEG frame via NIM (default) or Claude fallback.
+    Returns a normalized result dict, or a safe default on any failure (never raises).
+    """
+    data = _strip_data_url(frame_base64)
+    if not data:
         return dict(_SAFE_DEFAULT)
+
+    prefer_nim = get_llm_provider() != "claude"
+
+    if prefer_nim and has_nim_vision():
+        result = await _identify_with_nim(data)
+        if result is not None:
+            return result
+        if has_claude():
+            logger.info("[vision] NIM failed — trying Claude")
+
+    if has_claude():
+        result = await _identify_with_claude(data)
+        if result is not None:
+            return result
+
+    if not prefer_nim and has_nim_vision():
+        result = await _identify_with_nim(data)
+        if result is not None:
+            return result
+
+    return dict(_SAFE_DEFAULT)
 
 
 async def handle_vision_frame(frame_base64: str, encounter_id: str) -> dict:
@@ -158,16 +189,6 @@ async def handle_vision_frame(frame_base64: str, encounter_id: str) -> dict:
     return result
 
 
-# ─── Vision agent: merge identified meds into entities ──────────────────────────
-#
-# The safety agent (Dev B) already subscribes to vision.captured for the
-# interaction cross-check. THIS agent handles the other half of the spec —
-# "merges into entities" — so a camera-identified medication also flows into the
-# live extracted facts (EXTRACTED chips, SOAP, research, re-check). It runs for
-# BOTH the live /api/vision path and any other publisher of vision.captured.
-# The med is tagged source="vision" so the handoff can show its
-# camera provenance.
-
 async def start_vision_agent(bus: InMemoryBus | RedisBus) -> Callable[[], None]:
     async def on_vision_captured(envelope: dict) -> None:
         payload = envelope.get("payload", {})
@@ -175,23 +196,18 @@ async def start_vision_agent(bus: InMemoryBus | RedisBus) -> Callable[[], None]:
         identified = (payload.get("identified") or "").strip()
         capture_type = (payload.get("captureType") or "").lower()
 
-        # Only medication vials feed the entities/medication list.
         if not identified or capture_type != "vial_label":
             return
 
         facts_raw = await load_json(EncounterKeys.facts(encounter_id))
-        # If extraction hasn't produced facts yet, seed an empty entity set so
-        # the camera finding isn't lost.
         entities = entities_from_dict(facts_raw or {})
 
         if any(m.name.lower() == identified.lower() for m in entities.medications):
-            return  # already known — nothing to merge
+            return
 
         entities.medications.append(Medication(name=identified, source="vision"))
         await save_json(EncounterKeys.facts(encounter_id), to_dict(entities))
 
-        # Republish facts so downstream agents (safety re-check, documentation,
-        # research, timeline) and the dashboard pick up the camera-found med.
         await bus.publish(EVENT_CHANNELS.FACTS_EXTRACTED, {
             "encounterId": encounter_id,
             "entities": to_dict(entities),

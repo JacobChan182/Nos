@@ -1,14 +1,16 @@
 """
-LLM configuration — Anthropic model defaults and per-agent overrides.
+LLM configuration — NVIDIA NIM primary (via claude.call_claude_json), Claude fallback.
 
-All models can be overridden via environment variables:
-  ANTHROPIC_MODEL_DEFAULT     — global default (overrides HAIKU_MODEL / SONNET_MODEL)
-  ANTHROPIC_MODEL_SAFETY      — safety agent
-  ANTHROPIC_MODEL_HANDOFF     — handoff agent
-  ANTHROPIC_MODEL_TIMELINE    — timeline / extraction agent
-  ANTHROPIC_MODEL_VISION      — vision / camera agent
-
-Env vars take precedence over the defaults below.
+Environment variables:
+  LLM_PROVIDER                — nim (default) or claude
+  NIM_MODEL                   — default NIM model for text agents
+  NVIDIA_VISION_API_KEY       — Google Gemma vision key (separate from NVIDIA_API_KEY)
+  NIM_VISION_MODEL            — NIM vision model (default google/gemma-3-27b-it)
+  ANTHROPIC_MODEL_DEFAULT     — global Claude default
+  ANTHROPIC_MODEL_SAFETY      — safety agent (Claude path only)
+  ANTHROPIC_MODEL_HANDOFF     — handoff agent (Claude path only)
+  ANTHROPIC_MODEL_TIMELINE    — timeline / extraction agent (Claude path only)
+  ANTHROPIC_MODEL_VISION      — Claude vision fallback
 """
 from __future__ import annotations
 

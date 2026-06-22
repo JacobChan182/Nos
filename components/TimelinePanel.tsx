@@ -43,17 +43,12 @@ export function TimelinePanel({ events }: { events: TimelineEntry[] }) {
               const dot = sourceStyles[src] ?? sourceStyles.extraction;
               const tag = sourceLabels[src] ?? "extract";
               const isSafety = src === "safety";
-              const isDangerous =
-                isSafety ||
-                /\ballerg(y|ic)\b|despite.*allerg|critical|do not administer|bleeding risk|drug interaction/i.test(
-                  event.summary
-                );
               return (
                 <li key={event.id} className="animate-fade-in ml-5">
                   <span
                     className={`absolute -left-[5px] mt-1 h-2.5 w-2.5 rounded-full ring-4 ring-ink-850 ${
-                      isDangerous ? sourceStyles.safety : dot
-                    } ${isDangerous ? "shadow-[0_0_8px_1px_rgba(255,69,54,0.7)]" : ""}`}
+                      isSafety ? sourceStyles.safety : dot
+                    } ${isSafety ? "shadow-[0_0_8px_1px_rgba(255,69,54,0.7)]" : ""}`}
                   />
                   <div className="flex items-center gap-2">
                     <time className="font-mono text-[11px] text-[var(--text-faint)]">
@@ -68,7 +63,7 @@ export function TimelinePanel({ events }: { events: TimelineEntry[] }) {
                   </div>
                   <p
                     className={`mt-0.5 text-sm leading-snug ${
-                      isDangerous
+                      isSafety
                         ? "font-semibold text-signal-200"
                         : "text-[var(--text)]"
                     }`}

@@ -1,0 +1,31 @@
+{
+  "id": "peds-fever",
+  "name": "Pediatric — High Fever",
+  "description": "4-year-old with high fever and poor intake; pediatric category gaps (weight, caregiver).",
+  "durationMs": 90000,
+  "encounterCategory": "pediatric",
+  "pitchBeats": [
+    "0:00 — Caregiver reports 4yo with fever since last night",
+    "0:08 — No allergies; recent Tylenol given",
+    "0:15 — Vitals: temp 103.8, tachycardic, SpO2 normal",
+    "0:20 — En route to children's hospital"
+  ],
+  "expectedOutcomes": [
+    "Extraction: fever, age 4, Tylenol, no allergies",
+    "Guidance: pediatric category gaps (weight, caregiver confirmed)",
+    "Safety: dehydration / fever trajectory if vitals worsen",
+    "Handoff: weight and fluid status as outstanding questions"
+  ],
+  "beats": [
+    { "delayMs": 0, "type": "telemetry", "event": "scene_arrival", "label": "Apartment, pediatric call" },
+    { "delayMs": 1000, "type": "transcript", "speaker": "paramedic", "text": "Hi, I'm with EMS. What brings us out today?" },
+    { "delayMs": 4000, "type": "transcript", "speaker": "bystander", "text": "My daughter is four years old. She's been feverish since last night and won't drink anything." },
+    { "delayMs": 8000, "type": "transcript", "speaker": "paramedic", "text": "Any allergies to medications? Is she on anything besides what you've given her?" },
+    { "delayMs": 11000, "type": "transcript", "speaker": "bystander", "text": "No allergies. I gave her children's Tylenol about four hours ago." },
+    { "delayMs": 15000, "type": "transcript", "speaker": "paramedic", "text": "Temperature 103.8 Fahrenheit, heart rate 128, respiratory rate 24, SpO2 97 percent on room air." },
+    { "delayMs": 19000, "type": "transcript", "speaker": "paramedic", "text": "She's alert but fussy. Mom is riding with us. Starting a fluid challenge per protocol." },
+    { "delayMs": 25000, "type": "telemetry", "event": "en_route", "label": "Children's hospital, ETA 7 minutes" },
+    { "delayMs": 55000, "type": "transcript", "speaker": "paramedic", "text": "Repeating temp 102.9 after fluids. Tolerating small sips." },
+    { "delayMs": 90000, "type": "telemetry", "event": "hospital_arrival", "label": "Pediatric ED" }
+  ]
+}

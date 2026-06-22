@@ -9,6 +9,28 @@ export type Speaker = "paramedic" | "doctor" | "patient" | "bystander" | "unknow
 
 export type Severity = "low" | "medium" | "high" | "critical";
 
+export type SafetyCategory =
+  | "allergy"
+  | "drug_interaction"
+  | "trauma_mechanism"
+  | "missing_critical_info"
+  | "missed_followup"
+  | "nremt_gap"
+  | "vision_conflict"
+  | "administration_risk"
+  | "trajectory"
+  | "general";
+
+export type EncounterCategory =
+  | "cardiac"
+  | "trauma"
+  | "respiratory"
+  | "neurologic"
+  | "metabolic"
+  | "pediatric"
+  | "behavioral"
+  | "general";
+
 export interface TimelineEntry {
   id: string;
   timestamp: string; // ISO 8601
@@ -30,6 +52,7 @@ export interface MedicalEntities {
   allergies: string[];
   vitals: Record<string, string>;
   symptoms: string[];
+  chiefComplaint?: string;
   demographics?: {
     age?: number;
     sex?: string;
@@ -81,12 +104,24 @@ export interface TimelineUpdatedPayload {
 
 export interface SafetyFlaggedPayload {
   encounterId: string;
+  flagId: string;
   concern: string;
   severity: Severity;
+  category: SafetyCategory;
   rationale: string;
   flaggedAt: string;
   clarifyingQuestion?: string;
   recommendedActions?: string[];
+  sourceFacts?: string[];
+  relatedTimelineId?: string;
+}
+
+export interface GuidanceUpdatedPayload {
+  encounterId: string;
+  encounterCategory: EncounterCategory;
+  missingInfo: string[];
+  suggestedFollowUps: string[];
+  updatedAt: string;
 }
 
 export interface NoteUpdatedPayload {
@@ -149,6 +184,7 @@ export const EVENT_CHANNELS = {
   AUDIO_EVENT: "audio.event",
   TELEMETRY_UPDATED: "telemetry.updated",
   VISION_CAPTURED: "vision.captured",
+  GUIDANCE_UPDATED: "guidance.updated",
 } as const;
 
 export type EventChannel = (typeof EVENT_CHANNELS)[keyof typeof EVENT_CHANNELS];
@@ -165,6 +201,7 @@ export interface EventPayloadMap {
   [EVENT_CHANNELS.AUDIO_EVENT]: AudioEventPayload;
   [EVENT_CHANNELS.TELEMETRY_UPDATED]: TelemetryUpdatedPayload;
   [EVENT_CHANNELS.VISION_CAPTURED]: VisionCapturedPayload;
+  [EVENT_CHANNELS.GUIDANCE_UPDATED]: GuidanceUpdatedPayload;
 }
 
 export type EventEnvelope<C extends EventChannel = EventChannel> = {

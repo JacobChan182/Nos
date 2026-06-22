@@ -1,8 +1,9 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useReducer, useRef } from "react";
+import { useCallback, useEffect, useReducer, useRef } from "react";
 import type {
   Citation,
+  EncounterCategory,
   EventEnvelope,
   HandoffReport,
   MedicalEntities,
@@ -15,6 +16,7 @@ import type {
 import { EVENT_CHANNELS } from "@/types/events";
 import type { EncounterSnapshot, TranscriptLine, VisionItem } from "@/types/session";
 import { ACTIVE_ENCOUNTER_KEY } from "@/types/session";
+import { normalizeSafetyFlag } from "@/lib/normalizeSafetyFlag";
 export type { TranscriptLine, VisionItem } from "@/types/session";
 
 export type EncounterPhase = "idle" | "scene" | "en_route" | "hospital";
@@ -44,7 +46,10 @@ export interface EncounterState {
   visionItems: VisionItem[];
   /** Encounter location phase, derived from telemetry events. */
   phase: EncounterPhase;
-  mode: "idle" | "live";
+  mode: "idle" | "live" | "demo";
+  encounterCategory: EncounterCategory | null;
+  missingInfo: string[];
+  suggestedFollowUps: string[];
   loading: boolean;
   /** Which agents fired in the last 3s (for activity indicator) */
   activeAgents: Set<string>;
@@ -72,6 +77,9 @@ export const initialEncounterState: EncounterState = {
   visionItems: [],
   phase: "idle",
   mode: "idle",
+  encounterCategory: null,
+  missingInfo: [],
+  suggestedFollowUps: [],
   loading: false,
   activeAgents: new Set(),
 };
@@ -81,9 +89,10 @@ type Action =
   | { type: "DISCONNECTED" }
   | { type: "SET_MODE"; mode: EncounterState["mode"] }
   | { type: "SET_LOADING"; loading: boolean }
-  | { type: "SET_ENCOUNTER"; encounterId: string; startedAt: string; mode: "live" }
+  | { type: "SET_ENCOUNTER"; encounterId: string; startedAt: string; mode: "live" | "demo" }
   | { type: "HYDRATE"; snapshot: EncounterSnapshot }
   | { type: "RESET" }
+  | { type: "CLEAR_SESSION" }
   | { type: "AGENT_ACTIVE"; agent: string }
   | { type: "AGENT_IDLE"; agent: string }
   | { type: "EVENT"; envelope: EventEnvelope };
@@ -124,6 +133,11 @@ function reducer(state: EncounterState, action: Action): EncounterState {
         mode: state.mode,
         activeAgents: new Set(),
       };
+    case "CLEAR_SESSION":
+      return {
+        ...initialEncounterState,
+        connected: state.connected,
+      };
     case "AGENT_ACTIVE": {
       const next = new Set(state.activeAgents);
       next.add(action.agent);
@@ -150,6 +164,7 @@ function agentForChannel(channel: string): string | null {
     [EVENT_CHANNELS.RESEARCH_COMPLETED]: "research",
     [EVENT_CHANNELS.HANDOFF_GENERATED]: "handoff",
     [EVENT_CHANNELS.VISION_CAPTURED]: "vision",
+    [EVENT_CHANNELS.GUIDANCE_UPDATED]: "safety",
   };
   return map[channel] ?? null;
 }
@@ -178,8 +193,9 @@ function phaseFromTimeline(timeline: TimelineEntry[]): EncounterPhase {
 }
 
 function snapshotToState(snapshot: EncounterSnapshot): Partial<EncounterState> {
+  const rawMode = snapshot.meta?.mode;
   const mode: EncounterState["mode"] =
-    snapshot.meta?.mode === "live" ? "live" : "idle";
+    rawMode === "live" ? "live" : rawMode === "demo" ? "demo" : "idle";
   const timeline = snapshot.timeline ?? [];
   return {
     encounterId: snapshot.encounterId,
@@ -188,7 +204,9 @@ function snapshotToState(snapshot: EncounterSnapshot): Partial<EncounterState> {
     transcript: snapshot.transcript ?? [],
     entities: snapshot.facts ?? null,
     timeline,
-    safetyFlags: snapshot.safetyFlags ?? [],
+    safetyFlags: (snapshot.safetyFlags ?? []).map((f, i) =>
+      normalizeSafetyFlag(f as SafetyFlaggedPayload, i)
+    ),
     soap: snapshot.soap ?? null,
     research: (snapshot.research ?? []).map((r) => ({
       query: r.query,
@@ -199,6 +217,9 @@ function snapshotToState(snapshot: EncounterSnapshot): Partial<EncounterState> {
     handoff: snapshot.handoff ?? null,
     visionItems: snapshot.visionItems ?? [],
     phase: phaseFromTimeline(timeline),
+    encounterCategory: snapshot.guidance?.encounterCategory ?? null,
+    missingInfo: snapshot.guidance?.missingInfo ?? [],
+    suggestedFollowUps: snapshot.guidance?.suggestedFollowUps ?? [],
     loading: false,
     activeAgents: new Set(),
   };
@@ -252,11 +273,15 @@ function applyEvent(state: EncounterState, envelope: EventEnvelope): EncounterSt
       return { ...state, activeAgents, timeline: merged };
     }
     case EVENT_CHANNELS.SAFETY_FLAGGED: {
-      const p = envelope.payload as import("@/types/events").SafetyFlaggedPayload;
+      const raw = envelope.payload as import("@/types/events").SafetyFlaggedPayload;
+      const p = normalizeSafetyFlag(raw);
       const alreadyExists = state.safetyFlags.some(
-        (f) => f.concern.toLowerCase() === p.concern.toLowerCase()
+        (f) =>
+          (f.flagId && f.flagId === p.flagId) ||
+          f.concern.toLowerCase() === p.concern.toLowerCase()
       );
       if (alreadyExists) return state;
+      const timelineId = p.relatedTimelineId ?? `safety-${p.flagId}`;
       return {
         ...state,
         activeAgents,
@@ -264,12 +289,22 @@ function applyEvent(state: EncounterState, envelope: EventEnvelope): EncounterSt
         timeline: [
           ...state.timeline,
           {
-            id: `safety-${p.flaggedAt}`,
+            id: timelineId,
             timestamp: p.flaggedAt,
             summary: `⚠ ${p.concern}`,
             source: "safety" as const,
           },
         ],
+      };
+    }
+    case EVENT_CHANNELS.GUIDANCE_UPDATED: {
+      const p = envelope.payload as import("@/types/events").GuidanceUpdatedPayload;
+      return {
+        ...state,
+        activeAgents,
+        encounterCategory: p.encounterCategory,
+        missingInfo: p.missingInfo,
+        suggestedFollowUps: p.suggestedFollowUps,
       };
     }
     case EVENT_CHANNELS.NOTE_UPDATED: {
@@ -460,6 +495,13 @@ export function useEncounterEvents(options: UseEncounterEventsOptions = {}) {
     };
   }, [connect, readOnly]);
 
+  const resetSession = useCallback(() => {
+    if (readOnly) return;
+    sessionStorage.removeItem(ACTIVE_ENCOUNTER_KEY);
+    encounterIdRef.current = "";
+    dispatch({ type: "CLEAR_SESSION" });
+  }, [readOnly]);
+
   useEffect(() => {
     if (readOnly && replayEncounterId) {
       fetchSnapshot(replayEncounterId).then((snapshot) => {
@@ -467,6 +509,17 @@ export function useEncounterEvents(options: UseEncounterEventsOptions = {}) {
         dispatch({ type: "HYDRATE", snapshot });
       });
       return;
+    }
+
+    if (typeof window !== "undefined") {
+      const params = new URLSearchParams(window.location.search);
+      if (params.get("new") === "1") {
+        sessionStorage.removeItem(ACTIVE_ENCOUNTER_KEY);
+        encounterIdRef.current = "";
+        dispatch({ type: "CLEAR_SESSION" });
+        window.history.replaceState({}, "", "/dashboard");
+        return;
+      }
     }
 
     const storedId = sessionStorage.getItem(ACTIVE_ENCOUNTER_KEY);
@@ -481,32 +534,35 @@ export function useEncounterEvents(options: UseEncounterEventsOptions = {}) {
     });
   }, [readOnly, replayEncounterId]);
 
-  const startEncounter = useCallback(async (mode: "live") => {
-    if (readOnly) return;
+  const startEncounter = useCallback(
+    async (mode: "live" | "demo", scenarioId?: string) => {
+      if (readOnly) return;
 
-    const res = await fetch("/api/encounter", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ mode }),
-    });
+      const res = await fetch("/api/encounter", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ mode, scenarioId }),
+      });
 
-    if (!res.ok) return;
+      if (!res.ok) return;
 
-    const data = (await res.json()) as {
-      encounterId: string;
-      startedAt: string;
-      mode: "live";
-    };
+      const data = (await res.json()) as {
+        encounterId: string;
+        startedAt: string;
+        mode: "live" | "demo";
+      };
 
-    sessionStorage.setItem(ACTIVE_ENCOUNTER_KEY, data.encounterId);
-    encounterIdRef.current = data.encounterId;
-    dispatch({
-      type: "SET_ENCOUNTER",
-      encounterId: data.encounterId,
-      startedAt: data.startedAt,
-      mode: data.mode,
-    });
-  }, [readOnly]);
+      sessionStorage.setItem(ACTIVE_ENCOUNTER_KEY, data.encounterId);
+      encounterIdRef.current = data.encounterId;
+      dispatch({
+        type: "SET_ENCOUNTER",
+        encounterId: data.encounterId,
+        startedAt: data.startedAt,
+        mode: data.mode,
+      });
+    },
+    [readOnly]
+  );
 
   const requestHandoff = useCallback(async () => {
     if (readOnly || !state.encounterId) return;
@@ -530,85 +586,14 @@ export function useEncounterEvents(options: UseEncounterEventsOptions = {}) {
     [readOnly, state.encounterId]
   );
 
-  const missingInfo = useMemo(
-    () => getMissingInfo(state.entities ?? initialEntities, state.safetyFlags),
-    [state.entities, state.safetyFlags]
-  );
-
-  const suggestedFollowUps = useMemo(
-    () => getSuggestedFollowUps(state.entities ?? initialEntities, state.safetyFlags),
-    [state.entities, state.safetyFlags]
-  );
-
   return {
     state,
-    missingInfo,
-    suggestedFollowUps,
+    missingInfo: state.missingInfo,
+    suggestedFollowUps: state.suggestedFollowUps,
     startEncounter,
+    resetSession,
     requestHandoff,
     pushTranscript,
     readOnly,
   };
-}
-
-function getMissingInfo(
-  entities: MedicalEntities,
-  _safetyFlags: SafetyFlaggedPayload[]
-): string[] {
-  const missing: string[] = [];
-  if (!entities.demographics?.age) missing.push("Patient age");
-  if (!entities.demographics?.sex) missing.push("Patient sex");
-  if (Object.keys(entities.vitals).length === 0) missing.push("Vital signs");
-  if (!entities.symptoms.some((s) => s.toLowerCase().includes("severity")))
-    missing.push("Pain severity (1–10)");
-  if (entities.medications.some((m) => m.name.toLowerCase().includes("warfarin")))
-    missing.push("Current INR");
-  if (
-    entities.symptoms.some((s) => s.includes("chest pain")) &&
-    !entities.vitals["bp"]
-  )
-    missing.push("Blood pressure");
-  return missing;
-}
-
-function getSuggestedFollowUps(
-  entities: MedicalEntities,
-  safetyFlags: SafetyFlaggedPayload[]
-): string[] {
-  const suggestions: string[] = [];
-
-  const hasWarfarin = entities.medications.some((m) =>
-    m.name.toLowerCase().includes("warfarin")
-  );
-  const hasChestPain = entities.symptoms.some((s) => s.includes("chest pain"));
-  const hasHeartValve = entities.conditions.some((c) => c.includes("heart valve"));
-  const highSeverityFlags = safetyFlags.filter((f) => f.severity === "high");
-
-  const hasAnyAllergy = entities.allergies.length > 0;
-
-  if (hasAnyAllergy) {
-    suggestions.push("Confirm no ordered medications or foods contain known allergens");
-    for (const allergy of entities.allergies.slice(0, 2)) {
-      suggestions.push(`What reaction does the patient have to ${allergy}?`);
-    }
-  }
-  if (hasWarfarin) {
-    suggestions.push("What is your most recent INR reading?");
-    suggestions.push("When did you last take your warfarin?");
-  }
-  if (hasChestPain) {
-    suggestions.push("On a scale of 1–10, how would you rate the chest pain?");
-    suggestions.push("Did the chest pain start suddenly or gradually?");
-  }
-  if (hasHeartValve) {
-    suggestions.push("Do you have records of your last cardiology visit?");
-  }
-  if (highSeverityFlags.length > 0) {
-    suggestions.push("Has a cardiologist been contacted?");
-  }
-  if (entities.symptoms.some((s) => s.includes("arm"))) {
-    suggestions.push("Is the arm pain constant or intermittent?");
-  }
-
-  return suggestions.slice(0, 4);
 }

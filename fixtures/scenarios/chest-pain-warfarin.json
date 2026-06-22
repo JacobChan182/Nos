@@ -1,0 +1,43 @@
+{
+  "id": "chest-pain-warfarin",
+  "name": "Chest Pain + Warfarin",
+  "description": "Primary pitch scenario: 67yo with chest pain, penicillin allergy, warfarin, missed reassessment timer, and aspirin vial vision cross-check.",
+  "durationMs": 245000,
+  "encounterCategory": "cardiac",
+  "pitchBeats": [
+    "0:00 — Scene arrival, chief complaint: chest pain",
+    "0:10 — Allergies + lisinopril extracted",
+    "0:17 — Warfarin + mechanical heart valve → drug-interaction safety flag",
+    "0:22–3:05 — Vitals and transport prep without revisiting chest pain",
+    "3:05 — Missed-follow-up flag (chest pain not reassessed in 3 minutes)",
+    "3:30 — Vision: aspirin 325mg → vision_conflict with warfarin",
+    "4:05 — Hospital arrival → generate handoff"
+  ],
+  "expectedOutcomes": [
+    "Extraction: penicillin allergy, lisinopril, warfarin, chest pain, heart valve",
+    "Safety: warfarin + chest pain (high)",
+    "Safety: missed follow-up for chest pain (medium)",
+    "Safety: aspirin + warfarin vision conflict (high)",
+    "Guidance: cardiac category gaps (BP, ECG, pain severity)",
+    "Handoff: allergies prominent, camera-sourced aspirin tagged"
+  ],
+  "beats": [
+    { "delayMs": 0, "type": "telemetry", "event": "scene_arrival", "label": "Residential address, garden setting" },
+    { "delayMs": 800, "type": "transcript", "speaker": "paramedic", "text": "Ma'am, I'm Alex with county EMS. What happened?" },
+    { "delayMs": 3500, "type": "transcript", "speaker": "patient", "text": "I'm 67. I've had chest pain for about two hours. It started suddenly while I was gardening." },
+    { "delayMs": 7000, "type": "transcript", "speaker": "paramedic", "text": "Any allergies to medications? What do you take regularly? Any medical history?" },
+    { "delayMs": 10500, "type": "transcript", "speaker": "patient", "text": "I'm allergic to penicillin — I get a rash. I take lisinopril for my blood pressure." },
+    { "delayMs": 14000, "type": "transcript", "speaker": "paramedic", "text": "Any blood thinners or heart medications?" },
+    { "delayMs": 17500, "type": "transcript", "speaker": "patient", "text": "Yes, warfarin. I had a mechanical heart valve replacement three years ago." },
+    { "delayMs": 22000, "type": "transcript", "speaker": "paramedic", "text": "Blood pressure 158 over 94, heart rate 92, SpO2 96 on room air. I'm placing you on oxygen." },
+    { "delayMs": 28000, "type": "transcript", "speaker": "paramedic", "text": "We'll get a 12-lead on the monitor and prep for transport. Try to stay still." },
+    { "delayMs": 45000, "type": "transcript", "speaker": "paramedic", "text": "IV access established. Loading you now — County General is about eight minutes out." },
+    { "delayMs": 50000, "type": "telemetry", "event": "en_route", "label": "County General, ETA 8 minutes" },
+    { "delayMs": 90000, "type": "transcript", "speaker": "paramedic", "text": "Monitor shows sinus rhythm. Continuing oxygen. ETA six minutes." },
+    { "delayMs": 150000, "type": "transcript", "speaker": "paramedic", "text": "We're almost there. I'll radio ahead to the ED." },
+    { "delayMs": 200000, "type": "transcript", "speaker": "paramedic", "text": "I found a medication bag at the scene. Let me check what's in here before we arrive." },
+    { "delayMs": 210000, "type": "vision", "identified": "aspirin 325mg", "captureType": "vial_label" },
+    { "delayMs": 211000, "type": "console", "text": "Observing — aspirin 325mg identified." },
+    { "delayMs": 245000, "type": "telemetry", "event": "hospital_arrival", "label": "County General ED bay 3" }
+  ]
+}

@@ -6,6 +6,9 @@ import { useEncounterEvents } from "@/hooks/useEncounterEvents";
 import { NosMark } from "@/components/NosMark";
 import { DisclaimerBanner } from "@/components/DisclaimerBanner";
 import { SafetyAlertBanner } from "@/components/SafetyAlertBanner";
+import { SafetyNowStrip } from "@/components/SafetyNowStrip";
+import { PatientCard } from "@/components/PatientCard";
+import { ScenarioPicker } from "@/components/ScenarioPicker";
 import { TranscriptPanel } from "@/components/TranscriptPanel";
 import { TimelinePanel } from "@/components/TimelinePanel";
 import { InsightsPanel } from "@/components/InsightsPanel";
@@ -14,7 +17,8 @@ import { HandoffModal } from "@/components/HandoffModal";
 import { LiveMic } from "@/components/LiveMic";
 import { VisionCapture } from "@/components/VisionCapture";
 import { TelemetryBar } from "@/components/TelemetryBar";
-import type { MedicalEntities } from "@/types/events";
+import { handoffNudgeVisible, resolveLayoutMode } from "@/lib/encounterLayout";
+import { hasVisionConflict, topSeverity } from "@/lib/safetyUtils";
 
 const AGENT_LABELS: Record<string, string> = {
   extraction: "Extraction",
@@ -44,11 +48,18 @@ export function Dashboard({ replayEncounterId }: { replayEncounterId?: string })
     missingInfo,
     suggestedFollowUps,
     startEncounter,
+    resetSession,
     requestHandoff,
     pushTranscript,
     readOnly,
   } = useEncounterEvents({ replayEncounterId });
   const [handoffOpen, setHandoffOpen] = useState(false);
+
+  const severity = topSeverity(state.safetyFlags);
+  const layoutMode = resolveLayoutMode(severity, state.phase);
+  const visionConflict = hasVisionConflict(state.safetyFlags);
+  const sessionActive = state.mode === "live" || state.mode === "demo";
+  const showHandoffNudge = handoffNudgeVisible(state.phase) && sessionActive;
 
   const handleHandoff = async () => {
     setHandoffOpen(true);
@@ -90,7 +101,7 @@ export function Dashboard({ replayEncounterId }: { replayEncounterId?: string })
               ← All sessions
             </Link>
             <Link
-              href="/dashboard"
+              href="/dashboard?new=1"
               className="rounded-md bg-signal-500 px-3 py-1 text-xs font-semibold text-white hover:bg-signal-400"
             >
               New Session
@@ -99,7 +110,6 @@ export function Dashboard({ replayEncounterId }: { replayEncounterId?: string })
         </div>
       )}
 
-      {/* ── Header ─────────────────────────────────────────────────────────── */}
       <header className="flex items-center justify-between border-b border-[var(--line)] bg-ink-850/90 px-6 py-3 backdrop-blur supports-[backdrop-filter]:bg-ink-850/70">
         <Link href="/" className="flex items-center gap-3">
           <NosMark size={32} />
@@ -138,18 +148,36 @@ export function Dashboard({ replayEncounterId }: { replayEncounterId?: string })
                 Sessions
               </Link>
 
-              <button
-                  onClick={() => startEncounter("live")}
-                  className={`rounded-lg px-4 py-2 text-sm font-medium transition-colors ${
-                    state.mode === "live"
-                      ? "bg-signal-500 text-white"
-                      : "border border-[var(--line-strong)] bg-transparent text-[var(--text-muted)] hover:bg-white/5"
-                  }`}
+              {sessionActive && (
+                <button
+                  type="button"
+                  onClick={resetSession}
+                  className="rounded-lg border border-[var(--line-strong)] px-3 py-2 text-sm font-medium text-[var(--text-muted)] transition-colors hover:bg-white/5 hover:text-white"
                 >
-                  {state.mode === "live" ? "Live" : "Start Session"}
+                  New Session
                 </button>
+              )}
 
-              <LiveMic active={state.mode === "live"} onTranscript={pushTranscript} />
+              <ScenarioPicker
+                disabled={state.mode === "demo"}
+                onStartDemo={(id) => startEncounter("demo", id)}
+              />
+
+              <button
+                onClick={() => startEncounter("live")}
+                className={`rounded-lg px-4 py-2 text-sm font-medium transition-colors ${
+                  state.mode === "live"
+                    ? "bg-signal-500 text-white"
+                    : "border border-[var(--line-strong)] bg-transparent text-[var(--text-muted)] hover:bg-white/5"
+                }`}
+              >
+                {state.mode === "live" ? "Live" : "Start call"}
+              </button>
+
+              <LiveMic
+                active={state.mode === "live"}
+                onTranscript={pushTranscript}
+              />
             </>
           )}
 
@@ -161,8 +189,13 @@ export function Dashboard({ replayEncounterId }: { replayEncounterId?: string })
         </div>
       </header>
 
-      {/* ── Agent activity strip ────────────────────────────────────────────── */}
-      {!readOnly && (
+      {sessionActive && (
+        <div className="border-b border-[var(--line)] bg-ink-950/60 px-6 py-2.5">
+          <TelemetryBar phase={state.phase} />
+        </div>
+      )}
+
+      {!readOnly && layoutMode !== "critical" && (
         <div className="flex items-center gap-5 border-b border-[var(--line)] bg-ink-950/60 px-6 py-2">
           <span className="panel-label">Agents</span>
           {Object.entries(AGENT_LABELS).map(([key, label]) => {
@@ -189,42 +222,32 @@ export function Dashboard({ replayEncounterId }: { replayEncounterId?: string })
         </div>
       )}
 
-      {/* ── Entity chips bar ────────────────────────────────────────────────── */}
-      {state.entities && hasAnyEntities(state.entities) && (
-        <div className="flex flex-wrap items-center gap-2 border-b border-[var(--line)] bg-ink-850/50 px-4 py-2">
-          <span className="panel-label mr-1">Extracted</span>
-          {state.entities.demographics?.age && (
-            <EntityChip label={`${state.entities.demographics.age}yo`} color="violet" />
-          )}
-          {state.entities.demographics?.sex && (
-            <EntityChip label={state.entities.demographics.sex} color="violet" />
-          )}
-          {state.entities.symptoms.map((s) => (
-            <EntityChip key={s} label={s} color="amber" />
-          ))}
-          {state.entities.medications.map((m) => (
-            <EntityChip
-              key={m.name}
-              label={
-                m.dose?.includes("administered")
-                  ? `${m.name} (given on scene)`
-                  : m.name
-              }
-              color={m.dose?.includes("administered") ? "signal" : "cyan"}
-            />
-          ))}
-          {state.entities.conditions.map((c) => (
-            <EntityChip key={c} label={c} color="slate" />
-          ))}
-          {state.entities.allergies.map((a) => (
-            <EntityChip key={a} label={`${a} allergy`} color="signal" />
-          ))}
+      <PatientCard
+        entities={state.entities}
+        encounterCategory={state.encounterCategory}
+      />
+
+      <SafetyAlertBanner safetyFlags={state.safetyFlags} entities={state.entities} />
+      <SafetyNowStrip safetyFlags={state.safetyFlags} />
+
+      {!sessionActive && !readOnly && (
+        <div className="mx-4 mt-4 rounded-2xl border border-dashed border-[var(--line-strong)] bg-ink-850/40 px-6 py-8 text-center">
+          <p className="font-display text-lg font-bold text-white">
+            Ready when you are
+          </p>
+          <p className="mx-auto mt-2 max-w-lg text-sm text-[var(--text-muted)]">
+            Run a demo scenario to see safety flags, timeline, and handoff in action —
+            or start a live call and use the microphone.
+          </p>
         </div>
       )}
 
-      <SafetyAlertBanner safetyFlags={state.safetyFlags} entities={state.entities} />
+      {state.mode === "demo" && (
+        <div className="mx-4 mt-2 rounded-lg border border-clinical-400/25 bg-clinical-400/10 px-4 py-2 text-center text-xs text-clinical-200">
+          Demo scenario running — transcript and agents update automatically.
+        </div>
+      )}
 
-      {/* ── Main panels ─────────────────────────────────────────────────────── */}
       <main className="grid flex-1 grid-rows-[1fr_auto] gap-4 overflow-hidden p-4">
         <div className="grid min-h-0 grid-cols-1 gap-4 lg:grid-cols-12">
           <div className="panel flex min-h-[280px] flex-col p-4 lg:col-span-3 lg:min-h-0">
@@ -237,33 +260,49 @@ export function Dashboard({ replayEncounterId }: { replayEncounterId?: string })
             <InsightsPanel
               safetyFlags={state.safetyFlags}
               missingInfo={missingInfo}
-              research={state.research}
+              research={layoutMode === "critical" ? [] : state.research}
               suggestedFollowUps={suggestedFollowUps}
             />
           </div>
         </div>
 
         <div className="grid grid-cols-1 gap-4 lg:grid-cols-12">
-          <div className="panel p-4 lg:col-span-4">
+          <div
+            className={`panel p-4 lg:col-span-4 ${
+              visionConflict
+                ? "animate-pulse ring-2 ring-signal-500/50 ring-offset-2 ring-offset-ink-900"
+                : ""
+            }`}
+          >
             <VisionCapture
-              active={!readOnly}
+              active={!readOnly && state.mode === "live"}
               readOnly={readOnly}
               encounterId={state.encounterId}
               visionItems={state.visionItems}
+              highlightConflict={visionConflict}
             />
           </div>
-          <div className="panel p-4 lg:col-span-8">
-            <SoapPanel soap={state.soap} />
-          </div>
+          {layoutMode !== "critical" && (
+            <div className="panel p-4 lg:col-span-8">
+              <SoapPanel soap={state.soap} />
+            </div>
+          )}
         </div>
       </main>
 
-      {/* ── Footer ──────────────────────────────────────────────────────────── */}
-      <footer className="flex items-center justify-end gap-6 border-t border-[var(--line)] bg-ink-850/80 px-6 py-3">
+      <footer className="flex items-center justify-between gap-6 border-t border-[var(--line)] bg-ink-850/80 px-6 py-3">
+        {showHandoffNudge && (
+          <p className="text-sm text-[var(--text-muted)]">
+            Approaching ED —{" "}
+            <span className="font-medium text-clinical-300">
+              generate handoff report for receiving team
+            </span>
+          </p>
+        )}
         <button
           onClick={handleHandoff}
           disabled={state.transcript.length === 0}
-          className="shrink-0 rounded-lg bg-signal-500 px-6 py-2.5 text-sm font-semibold text-white shadow-glow transition-transform hover:-translate-y-0.5 active:translate-y-0 disabled:cursor-not-allowed disabled:opacity-30 disabled:shadow-none disabled:hover:translate-y-0"
+          className="ml-auto shrink-0 rounded-lg bg-signal-500 px-6 py-2.5 text-sm font-semibold text-white shadow-glow transition-transform hover:-translate-y-0.5 active:translate-y-0 disabled:cursor-not-allowed disabled:opacity-30 disabled:shadow-none disabled:hover:translate-y-0"
         >
           {readOnly ? "View Handoff Report" : "Generate Handoff Report"}
         </button>
@@ -277,39 +316,5 @@ export function Dashboard({ replayEncounterId }: { replayEncounterId?: string })
         loading={!readOnly && state.loading && !state.handoff}
       />
     </div>
-  );
-}
-
-function hasAnyEntities(e: MedicalEntities): boolean {
-  return (
-    e.medications.length > 0 ||
-    e.symptoms.length > 0 ||
-    e.conditions.length > 0 ||
-    e.allergies.length > 0 ||
-    Boolean(e.demographics?.age)
-  );
-}
-
-const chipColors = {
-  violet: "bg-violet-400/10 text-violet-200 border-violet-400/25",
-  amber: "bg-amber-400/10 text-amber-200 border-amber-400/25",
-  cyan: "bg-clinical-400/10 text-clinical-200 border-clinical-400/30",
-  slate: "bg-white/5 text-[var(--text-muted)] border-[var(--line-strong)]",
-  signal: "bg-signal-500/15 text-signal-200 border-signal-500/35",
-};
-
-function EntityChip({
-  label,
-  color,
-}: {
-  label: string;
-  color: keyof typeof chipColors;
-}) {
-  return (
-    <span
-      className={`animate-fade-in inline-block rounded-full border px-2.5 py-0.5 text-xs font-medium capitalize ${chipColors[color]}`}
-    >
-      {label}
-    </span>
   );
 }

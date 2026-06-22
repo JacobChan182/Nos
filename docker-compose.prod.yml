@@ -10,6 +10,7 @@ services:
         required: false
     environment:
       - REDIS_URL=${REDIS_URL:-}
+      - SCENARIOS_DIR=/fixtures/scenarios
 
   frontend:
     build:

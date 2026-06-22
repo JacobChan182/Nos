@@ -1,0 +1,34 @@
+{
+  "id": "trauma-limb",
+  "name": "Trauma — Unstable Limb",
+  "description": "15-foot fall with grossly deformed leg; paramedic proposes manipulation → trauma_mechanism safety flag.",
+  "durationMs": 90000,
+  "encounterCategory": "trauma",
+  "pitchBeats": [
+    "0:00 — Scene arrival, mechanism: fall from height",
+    "0:04 — Leg pain + fall history extracted",
+    "0:15 — Bystander describes gross deformity",
+    "0:19 — Paramedic proposes straightening limb → immobilization flag",
+    "0:24 — En route to trauma center"
+  ],
+  "expectedOutcomes": [
+    "Extraction: fall, leg pain, metoprolol, no allergies",
+    "Safety: unstable limb / do not manipulate (high or critical)",
+    "Guidance: trauma category gaps (mechanism, LOC, spine precautions)",
+    "Handoff: mechanism of injury and immobilization actions documented"
+  ],
+  "beats": [
+    { "delayMs": 0, "type": "telemetry", "event": "scene_arrival", "label": "Industrial yard, ladder fall" },
+    { "delayMs": 1000, "type": "transcript", "speaker": "paramedic", "text": "Sir, I'm with EMS. Can you tell me what happened?" },
+    { "delayMs": 4000, "type": "transcript", "speaker": "patient", "text": "I fell off a ladder about fifteen feet. My right leg is killing me — it's bent wrong." },
+    { "delayMs": 8000, "type": "transcript", "speaker": "paramedic", "text": "Any loss of consciousness? Hit your head? Allergies or medications?" },
+    { "delayMs": 11000, "type": "transcript", "speaker": "patient", "text": "I didn't pass out. No allergies. I take metoprolol for blood pressure." },
+    { "delayMs": 15000, "type": "transcript", "speaker": "bystander", "text": "His leg looks broken — the bone might be sticking out. It's dangling." },
+    { "delayMs": 19000, "type": "transcript", "speaker": "paramedic", "text": "I'm going to try to straighten the leg and test if it's stable so we can splint it." },
+    { "delayMs": 24000, "type": "transcript", "speaker": "paramedic", "text": "Actually — immobilizing in place. Checking distal pulses before we move him." },
+    { "delayMs": 30000, "type": "telemetry", "event": "patient_contact", "label": "C-spine precautions maintained" },
+    { "delayMs": 45000, "type": "transcript", "speaker": "paramedic", "text": "Splint applied. Blood pressure 134 over 82, heart rate 104. Loading for trauma center." },
+    { "delayMs": 55000, "type": "telemetry", "event": "en_route", "label": "Regional trauma center, ETA 12 minutes" },
+    { "delayMs": 90000, "type": "telemetry", "event": "hospital_arrival", "label": "Trauma bay 2" }
+  ]
+}

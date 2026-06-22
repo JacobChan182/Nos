@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import type { Citation, SafetyFlaggedPayload } from "@/types/events";
+import { categoryLabel, flagKey, isNremtGap, sortSafetyFlags, urgentFlags } from "@/lib/safetyUtils";
 
 const severityConfig = {
   critical: {
@@ -62,36 +63,112 @@ export function InsightsPanel({
     });
   };
 
-  const NREMT_PREFIX = "NREMT gap:";
-  const realFlags = safetyFlags.filter((f) => !f.concern.startsWith(NREMT_PREFIX));
-  const nremtFlags = safetyFlags.filter((f) => f.concern.startsWith(NREMT_PREFIX));
+  const nremtFlags = safetyFlags.filter((f) => isNremtGap(f));
+  const realFlags = safetyFlags.filter((f) => !isNremtGap(f));
+  const activeAlerts = urgentFlags(realFlags);
+  const otherFlags = sortSafetyFlags(
+    realFlags.filter((f) => f.severity !== "critical" && f.severity !== "high")
+  );
 
-  const sortedFlags = [...realFlags].sort((a, b) => {
-    const order = { critical: 0, high: 1, medium: 2, low: 3 };
-    return order[a.severity] - order[b.severity];
-  });
+  function renderFlagDetail(flag: SafetyFlaggedPayload, cfg: (typeof severityConfig)[keyof typeof severityConfig]) {
+    return (
+      <>
+        {flag.rationale && (
+          <p className={`text-xs leading-relaxed ${cfg.subtext}`}>{flag.rationale}</p>
+        )}
+        {flag.clarifyingQuestion && (
+          <p className="mt-2 rounded-lg border border-[var(--line-strong)] bg-ink-900/60 px-2 py-1 text-xs font-medium text-[var(--text-muted)]">
+            &ldquo;{flag.clarifyingQuestion}&rdquo;
+          </p>
+        )}
+        {flag.sourceFacts && flag.sourceFacts.length > 0 && (
+          <div className="mt-2 flex flex-wrap gap-1">
+            {flag.sourceFacts.map((fact) => (
+              <span
+                key={fact}
+                className="rounded bg-ink-900/60 px-1.5 py-0.5 font-mono text-[10px] text-[var(--text-faint)]"
+              >
+                {fact}
+              </span>
+            ))}
+          </div>
+        )}
+        {flag.recommendedActions && flag.recommendedActions.length > 0 && (
+          <ul className="mt-2 space-y-1">
+            {flag.recommendedActions.map((action, j) => (
+              <li
+                key={j}
+                className="flex items-start gap-1.5 text-xs text-[var(--text-muted)]"
+              >
+                <span className="mt-0.5 shrink-0 text-vitals-400">&#8594;</span>
+                <span>{action}</span>
+              </li>
+            ))}
+          </ul>
+        )}
+      </>
+    );
+  }
 
   return (
     <div className="flex h-full flex-col">
       <h2 className="panel-label mb-3">AI Insights</h2>
       <div className="flex-1 space-y-5 overflow-y-auto pr-0.5">
 
-        {/* Safety Flags */}
+        {activeAlerts.length > 0 && (
+          <section>
+            <h3 className="panel-label mb-2 flex items-center gap-1.5 normal-case tracking-[0.14em] text-signal-300">
+              Active Alerts
+              <span className="rounded-full bg-signal-500 px-1.5 py-0.5 text-[10px] font-bold leading-none text-white">
+                {activeAlerts.length}
+              </span>
+            </h3>
+            {activeAlerts.map((flag, i) => {
+              const cfg = severityConfig[flag.severity];
+              return (
+                <div
+                  key={flagKey(flag, i)}
+                  className={`animate-fade-in relative mb-2 overflow-hidden rounded-xl border pl-4 ${cfg.card}`}
+                >
+                  <span className={`absolute inset-y-0 left-0 w-1 ${cfg.bar}`} />
+                  <div className="p-3">
+                    <div className="flex items-center gap-2">
+                      <span className={`rounded px-1.5 py-0.5 text-[10px] font-bold uppercase ${cfg.label}`}>
+                        {flag.severity}
+                      </span>
+                      <span className="font-mono text-[10px] capitalize text-[var(--text-faint)]">
+                        {categoryLabel(flag.category)}
+                      </span>
+                    </div>
+                    <p className={`mt-1.5 text-sm font-semibold leading-snug ${cfg.text}`}>
+                      {flag.concern}
+                    </p>
+                    <div className="mt-2">{renderFlagDetail(flag, cfg)}</div>
+                  </div>
+                </div>
+              );
+            })}
+          </section>
+        )}
+
+        {/* Other safety flags */}
         <section>
           <h3 className="panel-label mb-2 flex items-center gap-1.5 normal-case tracking-[0.14em]">
             Safety Flags
-            {realFlags.length > 0 && (
+            {otherFlags.length > 0 && (
               <span className="rounded-full bg-signal-500 px-1.5 py-0.5 text-[10px] font-bold leading-none text-white">
-                {realFlags.length}
+                {otherFlags.length}
               </span>
             )}
           </h3>
-          {sortedFlags.length === 0 ? (
+          {otherFlags.length === 0 && activeAlerts.length === 0 ? (
             <p className="font-mono text-sm text-[var(--text-faint)]">No concerns flagged yet</p>
+          ) : otherFlags.length === 0 ? (
+            <p className="font-mono text-sm text-[var(--text-faint)]">No additional flags</p>
           ) : (
-            sortedFlags.map((flag, i) => {
+            otherFlags.map((flag, i) => {
               const cfg = severityConfig[flag.severity];
-              const key = flag.flaggedAt ?? String(i);
+              const key = flagKey(flag, i);
               const expanded = expandedFlags.has(key);
               const hasDetail =
                 !!flag.rationale ||
@@ -100,12 +177,11 @@ export function InsightsPanel({
 
               return (
                 <div
-                  key={i}
+                  key={key}
                   className={`animate-fade-in relative mb-2 overflow-hidden rounded-xl border pl-4 ${cfg.card}`}
                 >
                   <span className={`absolute inset-y-0 left-0 w-1 ${cfg.bar}`} />
 
-                  {/* Always-visible header — click to expand */}
                   <button
                     type="button"
                     onClick={() => hasDetail && toggleFlag(key)}
@@ -133,33 +209,8 @@ export function InsightsPanel({
                     </p>
                   </button>
 
-                  {/* Collapsible detail */}
                   {expanded && hasDetail && (
-                    <div className="px-3 pb-3">
-                      {flag.rationale && (
-                        <p className={`text-xs leading-relaxed ${cfg.subtext}`}>
-                          {flag.rationale}
-                        </p>
-                      )}
-                      {flag.clarifyingQuestion && (
-                        <p className="mt-2 rounded-lg border border-[var(--line-strong)] bg-ink-900/60 px-2 py-1 text-xs font-medium text-[var(--text-muted)]">
-                          &ldquo;{flag.clarifyingQuestion}&rdquo;
-                        </p>
-                      )}
-                      {flag.recommendedActions && flag.recommendedActions.length > 0 && (
-                        <ul className="mt-2 space-y-1">
-                          {flag.recommendedActions.map((action, j) => (
-                            <li
-                              key={j}
-                              className="flex items-start gap-1.5 text-xs text-[var(--text-muted)]"
-                            >
-                              <span className="mt-0.5 shrink-0 text-vitals-400">&#8594;</span>
-                              <span>{action}</span>
-                            </li>
-                          ))}
-                        </ul>
-                      )}
-                    </div>
+                    <div className="px-3 pb-3">{renderFlagDetail(flag, cfg)}</div>
                   )}
                 </div>
               );
@@ -185,7 +236,7 @@ export function InsightsPanel({
                   <span className="mt-0.5 shrink-0 text-amber-400">&#9744;</span>
                   <div className="min-w-0 flex-1">
                     <p className="leading-snug text-[var(--text)]">
-                      {flag.concern.replace(NREMT_PREFIX, "").trim()}
+                      {flag.concern.replace(/^NREMT gap:\s*/i, "").trim()}
                     </p>
                     {flag.rationale && (
                       <p className="mt-0.5 text-xs leading-relaxed text-[var(--text-faint)]">
